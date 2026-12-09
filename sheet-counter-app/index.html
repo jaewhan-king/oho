@@ -70,6 +70,11 @@ input[type=range]{width:100%;accent-color:var(--ink);height:32px;touch-action:pa
 <label><input type="radio" name="pol" value="bright"><span>밝은 선</span></label>
 <label><input type="radio" name="pol" value="dark"><span>어두운 선</span></label>
 </div>
+<div class="seg">
+<label><input type="radio" name="thk" value="auto" checked><span>두께 자동</span></label>
+<label><input type="radio" name="thk" value="fine"><span>얇은 판</span></label>
+<label><input type="radio" name="thk" value="thick"><span>두꺼운 판</span></label>
+</div>
 <div class="row"><span>민감도</span><input type="range" id="sens" min="0" max="1.5" step="0.05" value="0.3"><output id="sensO"></output></div>
 <div class="row"><span>샘플 폭</span><input type="range" id="bw" min="1" max="80" step="1" value="12"><output id="bwO"></output></div>
 <label class="chk"><input type="checkbox" id="ext" checked> 판재 끝 자동 탐색 (끝점 바깥도 확인)</label>
@@ -219,19 +224,22 @@ function analyze(){
   let gs=0;for(const v of ds)gs+=v*v;gs=Math.sqrt(gs/n)||1;
   const lv=ma(ds.map(v=>v*v),Math.max(60,Math.round(n/6))),dn=ds.map((v,i)=>v/Math.max(Math.sqrt(lv[i]),.35*gs));
   const thr=+$('sens').value;
-  const RHO=.45;
+  const tk=document.querySelector('input[name=thk]:checked').value;
   const run=sg=>{
-    const s=sg>0?dn:dn.map(v=>-v);let Tb=Tl0,rho=[];
+    const s=sg>0?dn:dn.map(v=>-v);let Tb=Tl0,rho=[],bk=null;
     // 굵은 판재 검사: k배 간격으로 잡은 선 사이(중간)의 신호가 약하면 굵은 판재로 판단
-    for(const k of [2,3]){
+    for(const k of (tk==='fine'?[]:tk==='auto'?[2]:[2,3])){
       const Tk=Tl0.map(v=>v*k),rk=track(s,Tk,thr);
       if(rk.pos.length<3)continue;
       let ms=0,mid=0,cm=0;
       for(const p of rk.pos)ms+=Math.max(0,s[p]);ms/=rk.pos.length;
       for(let i=1;i<rk.pos.length;i++)for(let j=1;j<k;j++){mid+=Math.max(0,s[Math.round(rk.pos[i-1]+(rk.pos[i]-rk.pos[i-1])*j/k)]);cm++}
-      mid/=Math.max(1,cm);rho.push([k,+(mid/ms).toFixed(2),+ms.toFixed(2)]);
-      if(ms>.6&&mid/ms<RHO&&Tb===Tl0)Tb=Tk;
+      mid/=Math.max(1,cm);const r=mid/ms;rho.push([k,+r.toFixed(2),+ms.toFixed(2)]);
+      if(ms<=.6)continue;
+      if(tk==='thick'){if(!bk||r<bk.r-.15)bk={r,Tk}}
+      else if(r<.35&&Tb===Tl0)Tb=Tk;
     }
+    if(bk)Tb=bk.Tk;
     let res=track(s,Tb,thr);
     for(let it=0;it<2&&res.pos.length>4;it++)res=track(s,medT(res.pos,n,Tb),thr);
     return {pos:res.pos,score:res.score,s,rho};
@@ -395,7 +403,7 @@ $('zf').onclick=fitView;$('zl').onclick=fitLine;
 addEventListener('resize',()=>{if(bmp)fitView()});
 $('ext').onchange=analyze;
 ['sens','bw'].forEach(id=>$(id).addEventListener('input',analyze));
-document.querySelectorAll('input[name=pol]').forEach(r=>r.onchange=analyze);
+document.querySelectorAll('input[name=pol],input[name=thk]').forEach(r=>r.onchange=analyze);
 $('sensO').textContent=(0.3).toFixed(2);$('bwO').textContent=$('bw').value;
 if("serviceWorker" in navigator&&location.protocol.startsWith("http")){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}
 </script>
