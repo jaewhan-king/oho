@@ -46,9 +46,11 @@ input[type=range]{width:100%;accent-color:var(--ink);height:32px;touch-action:pa
 .seg label:has(input:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #pf{width:100%;height:120px;display:block;background:var(--panel);border:1px solid var(--line)}
 .chk{display:flex;gap:8px;align-items:center;font-size:14px}
+#lp{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);width:130px;height:130px;border:3px solid var(--accent);border-radius:14px;display:none;pointer-events:none;background:#000;z-index:10;box-shadow:0 2px 12px rgba(0,0,0,.5)}
 </style>
 </head>
 <body>
+<canvas id="lp" width="240" height="240"></canvas>
 <main>
 <h1>스테인리스 판재 카운터</h1>
 <div class="count"><b id="n">0</b><span>장</span><small id="info">사진을 불러오세요</small></div>
@@ -58,7 +60,7 @@ input[type=range]{width:100%;accent-color:var(--ink);height:32px;touch-action:pa
 <label class="btn alt">촬영<input type="file" id="f2" accept="image/*" capture="environment"></label>
 </div>
 <div class="stage" id="stage"><span id="ph" style="padding:40px 16px">판재 옆면을 정면에서 찍은 사진을 선택하세요</span><canvas id="cv"></canvas></div>
-<p class="hint">정면에서 판재 옆면이 가로줄로 보이게 찍고, 쌓인 부분을 지나는 세로 선을 그으세요. 선은 판재 맨 위·아래를 <b>조금 넘겨서</b> 그어도 됩니다(범위는 자동 인식). 주황색 눈금은 흐려서 보정한 층이니 확인하고, 틀린 곳은 선 근처를 탭해 추가/삭제하세요.</p>
+<p class="hint">판재 옆면을 정면 또는 모서리 쪽에서 비스듬히 찍은 사진에서, 쌓인 판재를 지나는 세로 선을 그으세요. 노란 점이 손가락에 가려지면 <b>점 옆의 ↕ 동그란 손잡이</b>를 잡고 움직이세요. 움직이는 동안 화면 위쪽에 <b>확대창</b>이 나타나 끝점 위치를 정확히 보여줍니다. 주황색 눈금은 확인이 필요한 층이며, 선 근처를 탭하면 눈금을 추가/삭제합니다.</p>
 <div class="ctl">
 <div class="seg">
 <label><input type="radio" name="pol" value="auto" checked><span>자동</span></label>
@@ -66,7 +68,7 @@ input[type=range]{width:100%;accent-color:var(--ink);height:32px;touch-action:pa
 <label><input type="radio" name="pol" value="dark"><span>어두운 선</span></label>
 </div>
 <div class="row"><span>민감도</span><input type="range" id="sens" min="0" max="1.5" step="0.05" value="0.3"><output id="sensO"></output></div>
-<div class="row"><span>샘플 폭</span><input type="range" id="bw" min="1" max="60" step="1" value="12"><output id="bwO"></output></div>
+<div class="row"><span>샘플 폭</span><input type="range" id="bw" min="1" max="80" step="1" value="12"><output id="bwO"></output></div>
 </div>
 <canvas id="pf" width="1200" height="240"></canvas>
 <p class="hint">아래 그래프의 봉우리가 판재 한 장입니다. 결과가 이상하면 선 위치, 폭, 간격을 조정하세요.</p>
@@ -74,14 +76,14 @@ input[type=range]{width:100%;accent-color:var(--ink);height:32px;touch-action:pa
 <script>
 const $=id=>document.getElementById(id);
 const cv=$('cv'),ctx=cv.getContext('2d'),pf=$('pf'),pctx=pf.getContext('2d');
-let META=null,weak=new Set(),W=0,H=0,gray=null,bmp=null,P=[null,null],marks=[],drag=-1,tapC=false,moved=false,D=null,SP=8,raf=0;
+let dragOff=0,META=null,weak=new Set(),W=0,H=0,gray=null,bmp=null,P=[null,null],marks=[],drag=-1,tapC=false,moved=false,D=null,SP=8,raf=0;
 const dpr=1;
 
 function load(file){
   if(!file)return;
   const im=new Image();
   im.onload=()=>{
-    const s=Math.min(1,1600/Math.max(im.width,im.height));
+    const s=Math.min(1,2400/Math.max(im.width,im.height));
     W=Math.round(im.width*s);H=Math.round(im.height*s);
     cv.width=W;cv.height=H;
     const o=document.createElement('canvas');o.width=W;o.height=H;
@@ -91,7 +93,7 @@ function load(file){
     bmp=o;
     P=[[W/2,H*.2],[W/2,H*.8]];
     $('ph').style.display='none';cv.style.display='block';$('stage').style.padding='0';
-    $('bw').value=Math.min(60,Math.max(4,Math.round(W*.02)));
+    $('bw').value=Math.min(80,Math.max(4,Math.round(W*.02)));
     analyze();URL.revokeObjectURL(im.src);
   };
   im.src=URL.createObjectURL(file);
@@ -123,10 +125,42 @@ function cvOf(p){
   return Math.sqrt(g.reduce((a,b)=>a+(b-m)**2,0)/g.length)/m;
 }
 
-function track(d,T,thr){
-  const n=d.length,lo=Math.max(2,Math.floor(T*.6)),hi=Math.ceil(T*1.4),lam=10/(T*T);
-  const sc=new Float32Array(n),prev=new Int32Array(n).fill(-1);
+function perOf(seg){
+  const len=seg.length,maxLag=Math.floor(len/3);if(maxLag<6)return 0;
+  const r=new Float32Array(maxLag+2);
+  for(let l=2;l<=maxLag;l++){let a=0;for(let i=0;i+l<len;i++)a+=seg[i]*seg[i+l];r[l]=a/(len-l)}
+  let l0=2;while(l0<maxLag&&r[l0]>=0)l0++;
+  let bv=-1e9;for(let k=l0;k<=maxLag;k++)if(r[k]>bv)bv=r[k];
+  if(bv<=0)return 0;
+  for(let k=l0+1;k<maxLag;k++)if(r[k]>=r[k-1]&&r[k]>=r[k+1]&&r[k]>=.6*bv)return k;
+  return 0;
+}
+function localT(d0,n){
+  const Tg=perOf(d0)||8,win=Math.min(n,Math.max(90,Math.round(n/4))),step=Math.max(10,win>>3),cs=[],Ts=[];
+  for(let c=0;c<n+step;c+=step){
+    const cc=Math.min(c,n-1),b=Math.min(n,Math.max(win,Math.round(cc+win/2))),a=b-win;
+    const T=perOf(d0.subarray(a,b))||Tg;cs.push((a+b)/2);Ts.push(Math.max(3,T));
+  }
+  const T=new Float32Array(n);let k=0;
   for(let i=0;i<n;i++){
+    while(k<cs.length-2&&cs[k+1]<i)k++;
+    const t=Math.min(1,Math.max(0,(i-cs[k])/((cs[k+1]-cs[k])||1)));T[i]=Ts[k]*(1-t)+Ts[k+1]*t;
+  }
+  return T;
+}
+function medT(pos,n,fb){
+  const g=[];for(let i=1;i<pos.length;i++)g.push([(pos[i]+pos[i-1])/2,pos[i]-pos[i-1]]);
+  const T=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const nr=g.map(([c,v])=>[Math.abs(c-i),v]).sort((a,b)=>a[0]-b[0]).slice(0,7).map(x=>x[1]).sort((a,b)=>a-b);
+    T[i]=nr.length>=3?Math.max(3,nr[nr.length>>1]):fb[i];
+  }
+  return T;
+}
+function track(d,Tl,thr){
+  const n=d.length,sc=new Float32Array(n),prev=new Int32Array(n).fill(-1);
+  for(let i=0;i<n;i++){
+    const T=Tl[i],lo=Math.max(2,Math.floor(T*.6)),hi=Math.ceil(T*1.4),lam=10/(T*T);
     let b=0,bj=-1;
     for(let j=i-hi;j<=i-lo;j++){if(j<0)continue;const g=i-j-T,v=sc[j]-lam*g*g;if(v>b){b=v;bj=j}}
     sc[i]=b+d[i]-thr;prev[i]=bj;
@@ -134,6 +168,18 @@ function track(d,T,thr){
   let e=0;for(let i=1;i<n;i++)if(sc[i]>sc[e])e=i;
   const p=[];for(let i=e;i>=0;i=prev[i])p.push(i);
   return {pos:p.reverse(),score:sc[e]};
+}
+function tabX(i){const u=W/500,o=110*u;return P[i][0]+o+22*u<W?P[i][0]+o:P[i][0]-o}
+function updateLoupe(){
+  const lp=$('lp');
+  if(drag<0||!bmp){lp.style.display='none';return}
+  lp.style.display='block';
+  const q=P[drag],s=Math.round(W*.075),x0=Math.min(W-s,Math.max(0,q[0]-s/2)),y0=Math.min(H-s,Math.max(0,q[1]-s/2));
+  const c=lp.getContext('2d');c.clearRect(0,0,240,240);c.drawImage(bmp,x0,y0,s,s,0,0,240,240);
+  const cx=(q[0]-x0)/s*240,cy=(q[1]-y0)/s*240;
+  c.strokeStyle='#ffc233';c.lineWidth=2;c.beginPath();c.moveTo(0,cy);c.lineTo(240,cy);c.stroke();
+  c.beginPath();c.arc(cx,cy,7,0,7);c.stroke();
+  const left=q[0]/W>=.5;lp.style.left=left?'8px':'auto';lp.style.right=left?'auto':'8px';
 }
 function analyze(){
   if(!gray||!P[0])return;
@@ -147,7 +193,6 @@ function analyze(){
       o[i]=cnt?sum/cnt:0}
     return o;
   };
-  // 1) 자동 기울기 보정: 층이 가장 또렷해지는 각도 선택
   const hw=Math.max(9,Math.round(n/8));let bst=null,z=null;
   for(let g=-8;g<=8;g+=.5){
     const a=g*Math.PI/180,s=prof(a),t=ma(s,hw),d=s.map((v,i)=>v-t[i]);
@@ -155,33 +200,35 @@ function analyze(){
     const o={v,a,g,d};if(g===0)z=o;if(!bst||v>bst.v)bst=o;
   }
   if(bst.v<z.v*1.03)bst=z;
-  // 2) 대략적 층 간격(자기상관)
-  const d0=bst.d,maxLag=Math.floor(n/3),r=new Float32Array(maxLag+2);
-  for(let l=2;l<=maxLag;l++){let a=0;for(let i=0;i+l<n;i++)a+=d0[i]*d0[i+l];r[l]=a/(n-l)}
-  let l0=2;while(l0<maxLag&&r[l0]>=0)l0++;
-  let bv=-1e9;for(let k=l0;k<=maxLag;k++)if(r[k]>bv)bv=r[k];
-  let T0=0;for(let k=l0+1;k<maxLag;k++)if(r[k]>=r[k-1]&&r[k]>=r[k+1]&&r[k]>=.6*bv){T0=k;break}
-  if(T0<3)T0=8;
-  const sw=Math.max(1,Math.round(T0/6))|1,ds=ma(d0,sw);
-  let sd=0;for(const v of ds)sd+=v*v;sd=Math.sqrt(sd/n)||1;
-  const dn=ds.map(v=>v/sd),thr=+$('sens').value;
-  // 3) 경로 추적(DP): 간격이 조금씩 달라도, 약한 층도 빠짐없이 한 줄로 연결
+  // 위치별 층 간격 추정(한 장 안에서 간격이 달라져도 대응)
+  const d0=bst.d,Tl0=localT(d0,n);
+  let Tmin=1e9;for(const v of Tl0)if(v<Tmin)Tmin=v;
+  const sw=Math.max(1,Math.round(Tmin/6))|1,ds=ma(d0,sw);
+  // 위치별 대비 정규화(흐린 구간도 같은 기준으로)
+  let gs=0;for(const v of ds)gs+=v*v;gs=Math.sqrt(gs/n)||1;
+  const lv=ma(ds.map(v=>v*v),Math.max(60,Math.round(n/6))),dn=ds.map((v,i)=>v/Math.max(Math.sqrt(lv[i]),.35*gs));
+  const thr=+$('sens').value;
   const run=sg=>{
-    const s=sg>0?dn:dn.map(v=>-v);let T=T0,res=track(s,T,thr);
-    for(let it=0;it<2&&res.pos.length>3;it++){
-      const g=[];for(let i=1;i<res.pos.length;i++)g.push(res.pos[i]-res.pos[i-1]);
-      g.sort((a,b)=>a-b);T=Math.max(3,g[g.length>>1]);res=track(s,T,thr);
-    }
-    return {pos:res.pos,score:res.score,s,T};
+    const s=sg>0?dn:dn.map(v=>-v);let res=track(s,Tl0,thr);
+    for(let it=0;it<2&&res.pos.length>4;it++)res=track(s,medT(res.pos,n,Tl0),thr);
+    return {pos:res.pos,score:res.score,s};
   };
   const A=run(1),B=run(-1),pol=document.querySelector('input[name=pol]:checked').value;
   let R,label;
   if(pol==='bright'){R=A;label='밝은 선'}else if(pol==='dark'){R=B;label='어두운 선'}
   else if(A.score>=B.score){R=A;label='밝은 선(자동)'}else{R=B;label='어두운 선(자동)'}
-  SP=R.T;marks=R.pos.slice();weak=new Set(R.pos.filter(i=>R.s[i]<thr));
+  const pos=R.pos.slice();
+  if(pos.length>8){ // 양 끝의 약한 구간(판재 밖 배경·종이 등) 제거
+    const st=pos.map(i=>R.s[i]).sort((x,y)=>x-y),th=.6*st[st.length>>1],m3=q=>(R.s[q[0]]+R.s[q[1]]+R.s[q[2]])/3;
+    while(pos.length>8&&m3(pos.slice(-3))<th)pos.pop();
+    while(pos.length>8&&m3(pos.slice(0,3))<th)pos.shift();
+  }
+  const gp=[];for(let i=1;i<pos.length;i++)gp.push(pos[i]-pos[i-1]);gp.sort((a,b)=>a-b);
+  const Tm=gp.length?gp[gp.length>>1]:8;
+  SP=Tm;marks=pos.slice();weak=new Set(pos.filter(i=>R.s[i]<thr));
   D={sig:R.s,thr,n,label};
-  META={label,a:bst.a,g:bst.g,T:R.T};
-  $('info').textContent=`${label} · 간격 ${R.T.toFixed(1)}px`+(R.T<3?' · 해상도 부족':'');
+  META={label,a:bst.a,g:bst.g,T:Tm};
+  $('info').textContent=`${label} · 간격 ${Tm.toFixed(1)}px`+(Tm<3?' · 해상도 부족':'');
   draw();
 }
 
@@ -207,12 +254,20 @@ function draw(){
     }
     ctx.fillStyle='#ffc233';ctx.strokeStyle='#151a1e';ctx.lineWidth=sc;
     for(const p of P){ctx.beginPath();ctx.arc(p[0],p[1],7*sc,0,7);ctx.fill();ctx.stroke()}
+    for(let i=0;i<2;i++){const tx=tabX(i),p=P[i];
+      ctx.strokeStyle='rgba(255,194,51,.85)';ctx.lineWidth=Math.max(1,sc);ctx.setLineDash([4*sc,3*sc]);
+      ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(tx,p[1]);ctx.stroke();ctx.setLineDash([]);
+      ctx.fillStyle='#ffc233';ctx.strokeStyle='#151a1e';ctx.lineWidth=sc;
+      ctx.beginPath();ctx.arc(tx,p[1],16*sc,0,7);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#151a1e';
+      ctx.beginPath();ctx.moveTo(tx,p[1]-10*sc);ctx.lineTo(tx-6*sc,p[1]-3*sc);ctx.lineTo(tx+6*sc,p[1]-3*sc);ctx.fill();
+      ctx.beginPath();ctx.moveTo(tx,p[1]+10*sc);ctx.lineTo(tx-6*sc,p[1]+3*sc);ctx.lineTo(tx+6*sc,p[1]+3*sc);ctx.fill();}
   }
   $('n').textContent=marks.length;
   if(META)$('data').innerHTML=`<div><i>검출</i><b>${marks.length}장</b></div><div><i>확인 필요(주황)</i><b>${[...weak].filter(w=>marks.includes(w)).length}개</b></div><div><i>평균 간격</i><b>${SP.toFixed(1)}px</b></div><div><i>기울기 보정</i><b>${META.g.toFixed(1)}°</b></div><div><i>민감도</i><b>${(+$('sens').value).toFixed(2)}</b></div><div><i>방식</i><b>${META.label}</b></div>`;
   $('sensO').textContent=(+$('sens').value).toFixed(2);
   $('bwO').textContent=$('bw').value;
-  drawProfile();
+  drawProfile();updateLoupe();
 }
 
 function drawProfile(){
@@ -236,7 +291,8 @@ function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;analyze()})}
 cv.addEventListener('pointerdown',e=>{
   if(!bmp)return;cv.setPointerCapture(e.pointerId);
   const p=pt(e),sc=W/500;moved=false;tapC=false;drag=-1;
-  for(let i=0;i<2;i++)if(Math.hypot(p[0]-P[i][0],p[1]-P[i][1])<28*sc){drag=i;return}
+  for(let i=0;i<2;i++){const tx=tabX(i);if(Math.hypot(p[0]-tx,p[1]-P[i][1])<34*sc){drag=i;dragOff=tx-P[i][0];draw();return}}
+  for(let i=0;i<2;i++)if(Math.hypot(p[0]-P[i][0],p[1]-P[i][1])<28*sc){drag=i;dragOff=0;draw();return}
   const dx=P[1][0]-P[0][0],dy=P[1][1]-P[0][1],L=Math.hypot(dx,dy)||1;
   const t=((p[0]-P[0][0])*dx+(p[1]-P[0][1])*dy)/L,off=Math.abs(-(p[0]-P[0][0])*dy/L+(p[1]-P[0][1])*dx/L);
   if(t>=0&&t<=L&&off<(+$('bw').value+30*sc)){tapC=true;return}
@@ -246,7 +302,7 @@ cv.addEventListener('pointermove',e=>{
   if(drag<0&&!tapC)return;
   const p=pt(e);
   if(tapC){moved=true;return}
-  const x=Math.max(0,Math.min(W-1,p[0])),y=Math.max(0,Math.min(H-1,p[1]));
+  const x=Math.max(0,Math.min(W-1,p[0]-dragOff)),y=Math.max(0,Math.min(H-1,p[1]));
   P[drag]=[x,y];P[1-drag][0]=x;schedule();
 });
 cv.addEventListener('pointerup',e=>{
@@ -257,7 +313,7 @@ cv.addEventListener('pointerup',e=>{
     if(j>=0)marks.splice(j,1);else{marks.push(t);marks.sort((a,b)=>a-b)}
     draw();
   }
-  drag=-1;tapC=false;
+  drag=-1;tapC=false;dragOff=0;updateLoupe();
 });
 ['sens','bw'].forEach(id=>$(id).addEventListener('input',analyze));
 document.querySelectorAll('input[name=pol]').forEach(r=>r.onchange=analyze);
