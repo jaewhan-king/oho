@@ -21,17 +21,19 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 "Noto Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
 main{max-width:720px;margin:0 auto;padding:16px}
-h1{font-size:18px;margin:0 0 12px;font-weight:700}
-.count{display:flex;align-items:baseline;gap:8px;background:var(--panel);border:1px solid var(--line);border-left:8px solid var(--accent);padding:12px 16px;margin-bottom:12px}
-.count b{font-size:64px;line-height:1;font-weight:900;font-variant-numeric:tabular-nums}
+h1{font-size:16px;margin:0 0 8px;font-weight:700}
+.count{display:flex;align-items:baseline;gap:8px;background:var(--panel);border:1px solid var(--line);border-left:8px solid var(--accent);padding:8px 14px;margin-bottom:10px;position:sticky;top:env(safe-area-inset-top,0px);z-index:6}
+.count b{font-size:46px;line-height:1;font-weight:900;font-variant-numeric:tabular-nums}
 .count span{color:var(--muted)}
 .count small{margin-left:auto;color:var(--muted);text-align:right;font-size:12px}
 .btns{display:flex;gap:8px;margin-bottom:12px}
 .btn{flex:1;text-align:center;padding:12px;background:var(--ink);color:var(--bg);font-weight:700;cursor:pointer;border:0;font-family:inherit;font-size:15px}
 .btn.alt{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
 input[type=file]{display:none}
-.stage{background:var(--panel);border:1px solid var(--line);min-height:140px;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:0}
-#cv{width:100%;display:none;touch-action:none;cursor:crosshair}
+.stage{position:relative;overflow:hidden;height:56vh;min-height:260px;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:0;touch-action:none;margin-bottom:12px}
+.zb{position:absolute;left:8px;bottom:8px;display:flex;gap:6px;z-index:4}
+.zb button{border:1px solid var(--line);background:var(--panel);color:var(--ink);font:700 14px/1 inherit;font-family:inherit;padding:10px 12px;min-width:40px;opacity:.92}
+#cv{position:absolute;left:0;top:0;display:none;touch-action:none;cursor:crosshair}
 .hint{font-size:13px;color:var(--muted);margin:8px 0 12px}
 .ctl{background:var(--panel);border:1px solid var(--line);padding:12px 16px;margin-bottom:12px}
 .row input[type=number]{width:100%;padding:6px 8px;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
@@ -54,13 +56,14 @@ input[type=range]{width:100%;accent-color:var(--ink);height:32px;touch-action:pa
 <main>
 <h1>스테인리스 판재 카운터</h1>
 <div class="count"><b id="n">0</b><span>장</span><small id="info">사진을 불러오세요</small></div>
-<div class="data" id="data"></div>
 <div class="btns">
 <label class="btn">사진 선택<input type="file" id="f1" accept="image/*"></label>
 <label class="btn alt">촬영<input type="file" id="f2" accept="image/*" capture="environment"></label>
 </div>
-<div class="stage" id="stage"><span id="ph" style="padding:40px 16px">판재 옆면을 정면에서 찍은 사진을 선택하세요</span><canvas id="cv"></canvas></div>
-<p class="hint">판재 옆면을 정면 또는 모서리 쪽에서 비스듬히 찍은 사진에서, 쌓인 판재를 지나는 세로 선을 그으세요. 노란 점이 손가락에 가려지면 <b>점 옆의 ↕ 동그란 손잡이</b>를 잡고 움직이세요. 움직이는 동안 화면 위쪽에 <b>확대창</b>이 나타나 끝점 위치를 정확히 보여줍니다. 주황색 눈금은 확인이 필요한 층이며, 선 근처를 탭하면 눈금을 추가/삭제합니다.</p>
+<div class="stage" id="stage"><span id="ph" style="padding:40px 16px">판재 옆면을 정면에서 찍은 사진을 선택하세요</span><canvas id="cv"></canvas>
+<div class="zb" onpointerdown="event.stopPropagation()"><button id="zi">＋</button><button id="zo">－</button><button id="zf">전체</button><button id="zl">선 확대</button></div></div>
+<div class="data" id="data"></div>
+<p class="hint">쌓인 판재를 지나는 세로 선을 그으세요. <b>두 손가락으로 확대·이동</b>하거나 ＋/－/<b>선 확대</b> 버튼을 쓰세요. 노란 점이 가려지면 <b>옆의 ↕ 손잡이</b>를 잡고 움직이세요(위쪽에 확대창이 뜹니다). 주황 눈금은 확인이 필요한 층이며, 선 근처를 탭하면 눈금을 추가/삭제합니다.</p>
 <div class="ctl">
 <div class="seg">
 <label><input type="radio" name="pol" value="auto" checked><span>자동</span></label>
@@ -95,7 +98,7 @@ function load(file){
     P=[[W/2,H*.2],[W/2,H*.8]];
     $('ph').style.display='none';cv.style.display='block';$('stage').style.padding='0';
     $('bw').value=Math.min(80,Math.max(4,Math.round(W*.02)));
-    analyze();URL.revokeObjectURL(im.src);
+    fitView();analyze();URL.revokeObjectURL(im.src);
   };
   im.src=URL.createObjectURL(file);
 }
@@ -170,12 +173,19 @@ function track(d,Tl,thr){
   const p=[];for(let i=e;i>=0;i=prev[i])p.push(i);
   return {pos:p.reverse(),score:sc[e]};
 }
-function tabX(i){const u=W/500,o=110*u;return P[i][0]+o+22*u<W?P[i][0]+o:P[i][0]-o}
+const stage=$('stage');let view={s:1,tx:0,ty:0,base:1};
+const SC=()=>.72/view.s;
+function tabX(i){const u=SC(),o=110*u;return P[i][0]+o+22*u<W?P[i][0]+o:P[i][0]-o}
+let dsoon=0;function drawSoon(){if(!dsoon)dsoon=requestAnimationFrame(()=>{dsoon=0;draw()})}
+function applyView(){cv.style.width=W*view.s+'px';cv.style.height=H*view.s+'px';cv.style.left=view.tx+'px';cv.style.top=view.ty+'px'}
+function fitView(){if(!W)return;const sw=stage.clientWidth,sh=stage.clientHeight;view.base=Math.min(sw/W,sh/H);view.s=view.base;view.tx=(sw-W*view.s)/2;view.ty=(sh-H*view.s)/2;applyView();draw()}
+function zoomAt(cx,cy,f){const ns=Math.min(view.base*10,Math.max(view.base*.8,view.s*f)),k=ns/view.s;view.tx=cx-(cx-view.tx)*k;view.ty=cy-(cy-view.ty)*k;view.s=ns;applyView();drawSoon()}
+function fitLine(){if(!P[0])return;const sw=stage.clientWidth,sh=stage.clientHeight,hh=Math.max(40,Math.abs(P[1][1]-P[0][1]));const s=Math.min(view.base*10,Math.max(view.base,sh/(hh*1.8)));view.s=s;view.tx=sw/2-P[0][0]*s;view.ty=sh/2-(P[0][1]+P[1][1])/2*s;applyView();draw()}
 function updateLoupe(){
   const lp=$('lp');
   if(drag<0||!bmp){lp.style.display='none';return}
   lp.style.display='block';
-  const q=P[drag],s=Math.round(W*.075),x0=Math.min(W-s,Math.max(0,q[0]-s/2)),y0=Math.min(H-s,Math.max(0,q[1]-s/2));
+  const q=P[drag],s=Math.min(W,H,Math.round(56/view.s)),x0=Math.min(W-s,Math.max(0,q[0]-s/2)),y0=Math.min(H-s,Math.max(0,q[1]-s/2));
   const c=lp.getContext('2d');c.clearRect(0,0,240,240);c.drawImage(bmp,x0,y0,s,s,0,0,240,240);
   const cx=(q[0]-x0)/s*240,cy=(q[1]-y0)/s*240;
   c.strokeStyle='#ffc233';c.lineWidth=2;c.beginPath();c.moveTo(0,cy);c.lineTo(240,cy);c.stroke();
@@ -209,10 +219,22 @@ function analyze(){
   let gs=0;for(const v of ds)gs+=v*v;gs=Math.sqrt(gs/n)||1;
   const lv=ma(ds.map(v=>v*v),Math.max(60,Math.round(n/6))),dn=ds.map((v,i)=>v/Math.max(Math.sqrt(lv[i]),.35*gs));
   const thr=+$('sens').value;
+  const RHO=.45;
   const run=sg=>{
-    const s=sg>0?dn:dn.map(v=>-v);let res=track(s,Tl0,thr);
-    for(let it=0;it<2&&res.pos.length>4;it++)res=track(s,medT(res.pos,n,Tl0),thr);
-    return {pos:res.pos,score:res.score,s};
+    const s=sg>0?dn:dn.map(v=>-v);let Tb=Tl0,rho=[];
+    // 굵은 판재 검사: k배 간격으로 잡은 선 사이(중간)의 신호가 약하면 굵은 판재로 판단
+    for(const k of [2,3]){
+      const Tk=Tl0.map(v=>v*k),rk=track(s,Tk,thr);
+      if(rk.pos.length<3)continue;
+      let ms=0,mid=0,cm=0;
+      for(const p of rk.pos)ms+=Math.max(0,s[p]);ms/=rk.pos.length;
+      for(let i=1;i<rk.pos.length;i++)for(let j=1;j<k;j++){mid+=Math.max(0,s[Math.round(rk.pos[i-1]+(rk.pos[i]-rk.pos[i-1])*j/k)]);cm++}
+      mid/=Math.max(1,cm);rho.push([k,+(mid/ms).toFixed(2),+ms.toFixed(2)]);
+      if(ms>.6&&mid/ms<RHO&&Tb===Tl0)Tb=Tk;
+    }
+    let res=track(s,Tb,thr);
+    for(let it=0;it<2&&res.pos.length>4;it++)res=track(s,medT(res.pos,n,Tb),thr);
+    return {pos:res.pos,score:res.score,s,rho};
   };
   const A=run(1),B=run(-1),pol=document.querySelector('input[name=pol]:checked').value;
   let R,label;
@@ -236,7 +258,7 @@ function analyze(){
   SP=Tm;marks=pos.slice();weak=new Set(pos.filter(i=>R.s[i]<thr));added.forEach(v=>weak.add(v));
   D={sig:R.s,thr,n,label};
   const Tf=medT(R.pos,n,Tl0);let Ni=0;for(let i=0;i<n;i++)Ni+=1/Tf[i];
-  META={label,a:bst.a,g:bst.g,T:Tm,Ni,raw:R.pos.length,s0:R.pos[0]/Tf[0],e0:(n-1-R.pos[R.pos.length-1])/Tf[n-1]};
+  META={label,a:bst.a,g:bst.g,T:Tm,Ni,rho:R.rho,raw:R.pos.length,s0:R.pos[0]/Tf[0],e0:(n-1-R.pos[R.pos.length-1])/Tf[n-1]};
   $('info').textContent=`${label} · 간격 ${Tm.toFixed(1)}px`+(Tm<3?' · 해상도 부족':'')+(added.length?` · 끝 보정 +${added.length}`:'');
   draw();
 }
@@ -244,7 +266,7 @@ function analyze(){
 function draw(){
   if(!bmp)return;
   ctx.drawImage(bmp,0,0);
-  const sc=W/500,bw=+$('bw').value;
+  const sc=SC(),bw=+$('bw').value;
   if(P[0]){
     const dx=P[1][0]-P[0][0],dy=P[1][1]-P[0][1],L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L,nx=-uy,ny=ux;
     ctx.lineWidth=Math.max(1,sc);
@@ -297,33 +319,59 @@ function drawProfile(){
 // interaction
 function pt(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;analyze()})}
-cv.addEventListener('pointerdown',e=>{
-  if(!bmp)return;cv.setPointerCapture(e.pointerId);
-  const p=pt(e),sc=W/500;moved=false;tapC=false;drag=-1;
+const ptrs=new Map();let gest=null,gestured=false,pend=null;
+function sp(e){const r=stage.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
+stage.addEventListener('pointerdown',e=>{
+  if(!bmp)return;
+  ptrs.set(e.pointerId,sp(e));try{stage.setPointerCapture(e.pointerId)}catch(_){}
+  if(ptrs.size===2){ // 두 손가락: 확대/이동
+    drag=-1;tapC=false;dragOff=0;pend=null;gestured=true;updateLoupe();
+    const [a,b]=[...ptrs.values()];gest={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,m:[(a[0]+b[0])/2,(a[1]+b[1])/2],v:{...view}};return;
+  }
+  if(ptrs.size>2||gestured)return;
+  const p=pt(e),sc=SC();moved=false;tapC=false;drag=-1;pend=null;
   for(let i=0;i<2;i++){const tx=tabX(i);if(Math.hypot(p[0]-tx,p[1]-P[i][1])<34*sc){drag=i;dragOff=tx-P[i][0];draw();return}}
   for(let i=0;i<2;i++)if(Math.hypot(p[0]-P[i][0],p[1]-P[i][1])<28*sc){drag=i;dragOff=0;draw();return}
   const dx=P[1][0]-P[0][0],dy=P[1][1]-P[0][1],L=Math.hypot(dx,dy)||1;
   const t=((p[0]-P[0][0])*dx+(p[1]-P[0][1])*dy)/L,off=Math.abs(-(p[0]-P[0][0])*dy/L+(p[1]-P[0][1])*dx/L);
   if(t>=0&&t<=L&&off<(+$('bw').value+30*sc)){tapC=true;return}
-  P=[p,p.slice()];drag=1;marks=[];
+  pend=p; // 새 선은 손가락이 움직이기 시작할 때 만든다
 });
-cv.addEventListener('pointermove',e=>{
-  if(drag<0&&!tapC)return;
+stage.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.set(e.pointerId,sp(e));
+  if(gest&&ptrs.size>=2){
+    const [a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1])||1,m=[(a[0]+b[0])/2,(a[1]+b[1])/2],g=gest;
+    const ns=Math.min(view.base*10,Math.max(view.base*.8,g.v.s*d/g.d)),k=ns/g.v.s;
+    view.s=ns;view.tx=m[0]-(g.m[0]-g.v.tx)*k;view.ty=m[1]-(g.m[1]-g.v.ty)*k;applyView();drawSoon();return;
+  }
+  if(gestured)return;
   const p=pt(e);
+  if(pend){if(Math.hypot(p[0]-pend[0],p[1]-pend[1])>8*SC()){P=[pend,[pend[0],pend[1]]];drag=1;marks=[];pend=null}else return}
+  if(drag<0&&!tapC)return;
   if(tapC){moved=true;return}
   const x=Math.max(0,Math.min(W-1,p[0]-dragOff)),y=Math.max(0,Math.min(H-1,p[1]));
   P[drag]=[x,y];P[1-drag][0]=x;schedule();
 });
-cv.addEventListener('pointerup',e=>{
-  if(tapC&&!moved){
+function endPtr(e){
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.delete(e.pointerId);
+  if(gest&&ptrs.size<2)gest=null;
+  if(ptrs.size>0)return;
+  if(!gestured&&tapC&&!moved){
     const p=pt(e),dx=P[1][0]-P[0][0],dy=P[1][1]-P[0][1],L=Math.hypot(dx,dy)||1;
     const t=((p[0]-P[0][0])*dx+(p[1]-P[0][1])*dy)/L;
     const j=marks.findIndex(m=>Math.abs(m-t)<SP*.5);
     if(j>=0)marks.splice(j,1);else{marks.push(t);marks.sort((a,b)=>a-b)}
-    draw();
   }
-  drag=-1;tapC=false;dragOff=0;updateLoupe();
-});
+  drag=-1;tapC=false;dragOff=0;pend=null;gestured=false;updateLoupe();draw();
+}
+stage.addEventListener('pointerup',endPtr);stage.addEventListener('pointercancel',endPtr);
+stage.addEventListener('wheel',e=>{if(!bmp)return;e.preventDefault();const [x,y]=sp(e);zoomAt(x,y,e.deltaY<0?1.2:1/1.2)},{passive:false});
+$('zi').onclick=()=>zoomAt(stage.clientWidth/2,stage.clientHeight/2,1.5);
+$('zo').onclick=()=>zoomAt(stage.clientWidth/2,stage.clientHeight/2,1/1.5);
+$('zf').onclick=fitView;$('zl').onclick=fitLine;
+addEventListener('resize',()=>{if(bmp)fitView()});
 $('ext').onchange=analyze;
 ['sens','bw'].forEach(id=>$(id).addEventListener('input',analyze));
 document.querySelectorAll('input[name=pol]').forEach(r=>r.onchange=analyze);
