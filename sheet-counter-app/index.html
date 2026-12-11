@@ -169,7 +169,7 @@ function medT(pos,n,fb){
 function track(d,Tl,thr){
   const n=d.length,sc=new Float32Array(n),prev=new Int32Array(n).fill(-1);
   for(let i=0;i<n;i++){
-    const T=Tl[i],lo=Math.max(2,Math.floor(T*.6)),hi=Math.ceil(T*1.4),lam=10/(T*T);
+    const T=Tl[i],lo=Math.max(2,Math.floor(T*.6)),hi=Math.ceil(T*(window.HIF||1.4)),lam=(window.LAM||10)/(T*T);
     let b=0,bj=-1;
     for(let j=i-hi;j<=i-lo;j++){if(j<0)continue;const g=i-j-T,v=sc[j]-lam*g*g;if(v>b){b=v;bj=j}}
     sc[i]=b+d[i]-thr;prev[i]=bj;
@@ -197,10 +197,24 @@ function updateLoupe(){
   c.beginPath();c.arc(cx,cy,7,0,7);c.stroke();
   const left=q[0]/W>=.5;lp.style.left=left?'8px':'auto';lp.style.right=left?'auto':'8px';
 }
+let bias=0;
 function analyze(){
   if(!gray||!P[0])return;
+  const P0=[P[0].slice(),P[1].slice()],dx=P0[1][0]-P0[0][0],dy=P0[1][1]-P0[0][1],L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L,st=Math.round(W*.05),cn=[];
+  if(L>=30)for(const k of [-2,-1,1,2]){ // 주변 4곳(폭의 ±5%, ±10%)에서도 같은 구간을 측정
+    const o=k*st,a=[P0[0][0]+nx*o,P0[0][1]+ny*o],b=[P0[1][0]+nx*o,P0[1][1]+ny*o];
+    if(a[0]<0||b[0]<0||a[0]>=W||b[0]>=W||a[1]<0||b[1]<0||a[1]>=H||b[1]>=H)continue;
+    P=[a,b];try{const c=_an(true);if(c>=0)cn.push(c)}catch(e){}
+  }
+  P=P0;_an(false);
+  if(!META||L<30){bias=0;return}
+  const c0=Math.max(0,marks.length-META.off),all=[c0,...cn].sort((x,y)=>x-y),med=all[all.length>>1];
+  bias=med-c0;META.rng=all.length>=5?[all[1],all[all.length-2]]:[all[0],all[all.length-1]];draw();
+}
+function _an(quiet){
+  if(!gray||!P[0])return -1;
   const dx=P[1][0]-P[0][0],dy=P[1][1]-P[0][1],L=Math.hypot(dx,dy);
-  if(L<30){marks=[];weak=new Set();D=null;draw();return}
+  if(L<30){if(!quiet){marks=[];weak=new Set();D=null;draw()}return -1}
   const n=Math.round(L),ux=dx/L,uy=dy/L,nx=-uy,ny=ux,bw=+$('bw').value;
   const prof=a=>{
     const c=Math.cos(a),s=Math.sin(a),tx=nx*c+ux*s,ty=ny*c+uy*s,o=new Float32Array(n);
@@ -249,6 +263,10 @@ function analyze(){
   if(pol==='bright'){R=A;label='밝은 선'}else if(pol==='dark'){R=B;label='어두운 선'}
   else if(A.score>=B.score){R=A;label='밝은 선(자동)'}else{R=B;label='어두운 선(자동)'}
   const pos=R.pos.slice(),ext=$('ext').checked,added=[];
+  { // 신호가 전혀 없는(음수) 눈금은 간격 제약 때문에 끼어든 것 → 합쳐도 한 장 두께로 자연스러우면 제거
+    const g0=[];for(let i=1;i<pos.length;i++)g0.push(pos[i]-pos[i-1]);g0.sort((x,y)=>x-y);const m0=g0[g0.length>>1]||0;
+    if(!window.NOPRUNE)for(let i=pos.length-2;i>=1;i--)if(R.s[pos[i]]<0&&pos[i+1]-pos[i-1]<=1.9*m0)pos.splice(i,1);
+  }
   if(!ext&&pos.length>8){ // 끝 보정을 끈 경우: 양 끝의 약한 구간 제거
     const st=pos.map(i=>R.s[i]).sort((x,y)=>x-y),th=.6*st[st.length>>1],m3=q=>(R.s[q[0]]+R.s[q[1]]+R.s[q[2]])/3;
     while(pos.length>8&&m3(pos.slice(-3))<th)pos.pop();
@@ -263,7 +281,7 @@ function analyze(){
   };
   const dark=R===B&&label.startsWith('어두운')||pol==='dark';
   let bandRan=false;
-  if(dark&&pos.length>=10){bandRan=true;
+  if(dark&&pos.length>=(window.BMIN||5)){bandRan=true;
     const Tf2=medT(pos,n,Tl0),ti=t=>Math.max(0,Math.min(n-1,Math.round(t))),bm=[];
     for(let i=1;i<pos.length;i++){const T=Tf2[ti(pos[i])],m=bandMean(pos[i-1]+.2*T,pos[i]-.2*T);if(m>=0)bm.push(m)}
     bm.sort((x,y)=>x-y);const th=(.85)*bm[bm.length>>1];
@@ -284,6 +302,7 @@ function analyze(){
   }
   const gp=[];for(let i=1;i<pos.length;i++)gp.push(pos[i]-pos[i-1]);gp.sort((a,b)=>a-b);
   const Tm=gp.length?gp[gp.length>>1]:8;
+  if(quiet)return Math.max(0,pos.length-(bandRan?1:0));
   SP=Tm;marks=pos.slice();weak=new Set(pos.filter(i=>R.s[i]<thr));added.forEach(v=>weak.add(v));
   D={sig:R.s,thr,n,label};
   const Tf=medT(R.pos,n,Tl0);let Ni=0;for(let i=0;i<n;i++)Ni+=1/Tf[i];
@@ -323,8 +342,8 @@ function draw(){
       ctx.beginPath();ctx.moveTo(tx,p[1]-10*sc);ctx.lineTo(tx-6*sc,p[1]-3*sc);ctx.lineTo(tx+6*sc,p[1]-3*sc);ctx.fill();
       ctx.beginPath();ctx.moveTo(tx,p[1]+10*sc);ctx.lineTo(tx-6*sc,p[1]+3*sc);ctx.lineTo(tx+6*sc,p[1]+3*sc);ctx.fill();}
   }
-  const CN=Math.max(0,marks.length-(META?META.off:0));$('n').textContent=CN;
-  if(META)$('data').innerHTML=`<div><i>검출</i><b>${CN}장</b></div><div><i>확인 필요(주황)</i><b>${[...weak].filter(w=>marks.includes(w)).length}개</b></div><div><i>평균 간격</i><b>${SP.toFixed(1)}px</b></div><div><i>기울기 보정</i><b>${META.g.toFixed(1)}°</b></div><div><i>민감도</i><b>${(+$('sens').value).toFixed(2)}</b></div><div><i>방식</i><b>${META.label}</b></div>`;
+  const CN=Math.max(0,marks.length-(META?META.off:0)+bias);$('n').textContent=CN;
+  if(META)$('data').innerHTML=`<div><i>검출</i><b>${CN}장</b></div><div><i>확인 필요(주황)</i><b>${[...weak].filter(w=>marks.includes(w)).length}개</b></div><div><i>평균 간격</i><b>${SP.toFixed(1)}px</b></div><div><i>기울기 보정</i><b>${META.g.toFixed(1)}°</b></div><div><i>여러 곳 측정</i><b>${META.rng?META.rng[0]+'~'+META.rng[1]+'장':'-'}</b></div><div><i>방식</i><b>${META.label}</b></div>`;
   $('sensO').textContent=(+$('sens').value).toFixed(2);
   $('bwO').textContent=$('bw').value;
   drawProfile();updateLoupe();
